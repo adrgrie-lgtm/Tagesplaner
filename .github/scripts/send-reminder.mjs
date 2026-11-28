@@ -21,25 +21,19 @@ function pairValid(pub, priv) {
   } catch (e) { return false; }
 }
 
-// ---- Nachhol-Logik statt fester Zeitfenster ----
-// GitHub fuehrt geplante Laeufe bei weitem nicht zuverlaessig stuendlich aus
-// (real nur ~3 Laeufe/Tag, oft mitten in der Nacht oder nachmittags).
-// Deshalb prueft JEDER Lauf, welche Erinnerung noch aussteht, und holt sie
-// nach. Deduplizierung ueber Firestore-Marker verhindert Doppelsendungen.
-const berlinNow = new Date(new Date().toLocaleString('en-US', { timeZone: TZ }));
-const berlinHour = berlinNow.getHours();
+// ---- Erinnerung immer am VORABD senden (24h+ vor den Terminen) ----
+// Die Erinnerung fuer einen Tag wird nicht mehr am Tag selbst geschickt,
+// sondern am Vortag - egal zu welcher Uhrzeit der Lauf trifft. GitHub fuehrt
+// geplante Laeufe unzuverlaessig aus (real nur ~3 Laeufe/Tag zu beliebigen
+// Zeiten), deshalb gibt es KEIN Zeitfenster mehr: Der erste Lauf des
+// Vortags, bei dem Termine fuer den Folgetag in Firestore stehen, sendet.
+// Doppelsendungen werden pro Tag ueber den Firestore-Marker verhindert.
 const arg = process.argv[2];
 let modes;
 if (arg === 'heute' || arg === 'morgen') {
   modes = [arg]; // manueller Override (workflow_dispatch)
 } else {
-  modes = [];
-  if (berlinHour >= 5) modes.push('heute');
-  if (berlinHour >= 17 || berlinHour < 2) modes.push('morgen');
-}
-if (modes.length === 0) {
-  console.log('Nichts nachzuholen (Berliner Zeit ' + String(berlinHour).padStart(2, '0') + ':' + String(berlinNow.getMinutes()).padStart(2, '0') + ' Uhr, nur 2-5 Uhr relevant).');
-  process.exit(0);
+  modes = ['morgen']; // automatisch: immer nur fuer den Folgetag erinnern
 }
 
 const dateFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ });

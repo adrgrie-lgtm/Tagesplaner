@@ -2,23 +2,23 @@ name: Termin-Erinnerung pushen
 
 on:
   schedule:
-    # Alle 30 Minuten laufen lassen - send-reminder.mjs prueft pro Lauf
-    # SELBST, welche Erinnerung (heute/morgen) noch aussteht, und holt sie
-    # nach (Deduplizierung pro Tag ueber Firestore-Marker).
-    # Grund: GitHub verspaetet/skippt geplante Laeufe regelmaessig; feste
-    # Zeitfenster fuehrten dazu, dass Erinnerungen ganzer Tage fehlten.
+    # Alle 30 Minuten laufen lassen. Das Skript sendet die Erinnerung fuer
+    # den FOLGETAG (24h+ vorher), sobald der erste Lauf des Vortags Termine
+    # sieht - ohne Zeitfenster, Deduplizierung pro Tag (Firestore-Marker).
+    # Grund: GitHub verspaetet/skippt geplante Laeufe regelmaessig; mit
+    # fenstergebundenen Sendungen fielen Erinnerungen ganzer Tage aus.
     - cron: '0,30 * * * *'
   workflow_dispatch:
     inputs:
       modus:
-        description: 'Welche Erinnerung: heute oder morgen (leer = automatisch nachholen, was fehlt)'
+        description: 'Welche Erinnerung: morgen (Standard, Vortags-Erinnerung) oder heute (am selben Tag)'
         required: false
-        default: ''
+        default: 'morgen'
   push:
     branches: [main]
 
 concurrency:
-  group: push-reminder-v6
+  group: push-reminder-v7
 
 permissions:
   contents: read
