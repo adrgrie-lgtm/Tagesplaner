@@ -155,7 +155,7 @@ body{background:var(--sf);color:var(--os);min-height:100vh}
 <div id="shopping" class="wv">
 <div class="wh"><h2 class="wt">🛒 Einkaufsliste</h2><p class="ws">Einfach aufschreiben – beim Einkauf abhaken ✓</p></div>
 <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
-<input type="text" class="finput" id="newShopItem" placeholder="Was brauchen wir?" onkeydown="if(event.key==='Enter')addShopItem()" style="flex:1;min-width:180px">
+<input type="text" class="finput" id="newShopItem" placeholder="Was brauchen wir? (z. B. 3x Milch)" onkeydown="if(event.key==='Enter')addShopItem()" style="flex:1;min-width:180px">
 <button class="btn bp" onclick="addShopItem()" style="white-space:nowrap">+ Hinzufügen</button>
 <button class="btn bs" onclick="toggleSuggestions()" style="white-space:nowrap">💡 Vorschläge</button>
 </div>
@@ -696,16 +696,58 @@ function addShopItem() {
   input.value = '';
 }
 
+function parseShopQty(text) {
+  // Erkennt Mengen am Anfang: "3x Milch", "2 x Eier", "1,5* Butter", "3stk Tomaten"
+  const m = String(text).match(/^(\d+(?:[.,]\d+)?)\s*(?:x|×|\*|stk|stück|stueck|st)\s+(.+)$/i);
+  if (!m) return { qty: 1, name: String(text).trim() };
+  let qty = parseFloat(m[1].replace(',', '.'));
+  if (!isFinite(qty) || qty <= 0) qty = 1;
+  qty = Math.round(qty * 100) / 100;
+  return { qty: qty, name: m[2].trim() };
+}
+
 function addShopItemText(text) {
-  const schonDrauf = shopping.some(function (i) { return i.name.toLowerCase() === text.toLowerCase() && !i.done; });
-  if (schonDrauf) return;
-  const item = { id: randId('shop'), name: text, done: false, createdAt: new Date().toISOString() };
+  const parsed = parseShopQty(text);
+  const name = parsed.name;
+  const qty = parsed.qty;
+  const schonDrauf = shopping.find(function (i) { return i.name.toLowerCase() === name.toLowerCase() && !i.done; });
+  if (schonDrauf) {
+    // Gleicher Artikel schon offen auf der Liste: Menge aufaddieren statt ignorieren
+    schonDrauf.qty = Math.round(((schonDrauf.qty || 1) + qty) * 100) / 100;
+    if (isSynced()) {
+      shopCol(family.inviteCode).doc(schonDrauf.id).set(schonDrauf).catch(function (err) { alert('Sync-Fehler: ' + err.message); });
+    } else { saveLocalState(); renderShopping(); }
+    return;
+  }
+  const item = { id: randId('shop'), name: name, qty: qty, done: false, createdAt: new Date().toISOString() };
   if (isSynced()) {
     shopCol(family.inviteCode).doc(item.id).set(item).catch(function (err) { alert('Sync-Fehler: ' + err.message); });
   } else {
     shopping.push(item);
     saveLocalState(); renderShopping();
   }
+}
+
+function changeShopQty(id, delta) {
+  const item = shopping.find(function (i) { return i.id === id; });
+  if (!item) return;
+  const neu = Math.round(((item.qty || 1) + delta) * 100) / 100;
+  item.qty = neu >= 1 ? neu : 1;
+  if (isSynced()) {
+    shopCol(family.inviteCode).doc(item.id).set(item).catch(function (err) { alert('Sync-Fehler: ' + err.message); });
+  } else { saveLocalState(); renderShopping(); }
+}
+
+function shopQtyBadge(i) {
+  return (i.qty && i.qty > 1) ? '<b style="color:#6200ee;margin-right:6px">' + esc(String(i.qty)) + '×</b>' : '';
+}
+
+function shopQtyControls(i) {
+  const q = i.qty || 1;
+  return '<span style="display:flex;align-items:center;gap:4px">' +
+    '<button class="bi" style="font-size:1rem;padding:2px 8px" onclick="changeShopQty(\'' + i.id + '\',-1)">−</button>' +
+    '<span style="min-width:3ch;text-align:center;font-weight:700;color:#6200ee">' + esc(String(q)) + '×</span>' +
+    '<button class="bi" style="font-size:1rem;padding:2px 8px" onclick="changeShopQty(\'' + i.id + '\',1)">+</button></span>';
 }
 
 function toggleShopItem(id) {
@@ -750,7 +792,8 @@ function renderShopping() {
   open.forEach(function (i) {
     html += '<div class="ec" style="display:flex;align-items:center;gap:12px;padding:12px 16px">' +
       '<button class="bi" style="font-size:1.2rem;padding:4px 12px" onclick="toggleShopItem(\'' + i.id + '\')">☐</button>' +
-      '<span style="flex:1;font-size:1.05rem;font-weight:500">' + esc(i.name) + '</span>' +
+      '<span style="flex:1;font-size:1.05rem;font-weight:500">' + shopQtyBadge(i) + esc(i.name) + '</span>' +
+      shopQtyControls(i) +
       '<button class="bi delete" onclick="deleteShopItem(\'' + i.id + '\')">🗑️</button></div>';
   });
   if (done.length > 0) {
@@ -758,7 +801,7 @@ function renderShopping() {
     done.forEach(function (i) {
       html += '<div class="ec completed" style="display:flex;align-items:center;gap:12px;padding:12px 16px">' +
         '<button class="bi complete" style="font-size:1.2rem;padding:4px 12px" onclick="toggleShopItem(\'' + i.id + '\')">☑</button>' +
-        '<span style="flex:1;font-size:1.05rem;text-decoration:line-through;color:#666">' + esc(i.name) + '</span>' +
+        '<span style="flex:1;font-size:1.05rem;text-decoration:line-through;color:#666">' + shopQtyBadge(i) + esc(i.name) + '</span>' +
         '<button class="bi delete" onclick="deleteShopItem(\'' + i.id + '\')">🗑️</button></div>';
     });
   }
